@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	apiv1 "github.com/ArtemBorodinEvgenyevich/URLSService/internal/api/v1"
 	cache_redis "github.com/ArtemBorodinEvgenyevich/URLSService/internal/cache/redis"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/config"
-	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/handler"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository/postgres"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/service"
@@ -115,7 +115,6 @@ func main() {
 	urlCache := cache_redis.NewURLCache(redisClient)
 	urlRepo := repository.NewCachingRepository(postgresRepo, urlCache)
 	urlService := service.NewURLService(urlRepo)
-	urlHandler := handler.NewURLHandler(urlService)
 
 	// Setup chi router
 	router := chi.NewRouter()
@@ -125,15 +124,14 @@ func main() {
 	router.Use(middleware.RealIP)
 	router.Use(middleware.Timeout(60 * time.Second))
 
-	// Setup health endpoints
-	serviceHealthCheck := &handler.ServiceHealthCheck{}
-	router.Get("/healthz", serviceHealthCheck.HealthCheck())
-	router.Get("/readiness", serviceHealthCheck.ReadinessCheck(pool, redisClient, &isShuttingDown))
-
-	// Setup API routes
-	router.Get("/{shortCode}", urlHandler.Get)
-	router.Post("/shortlink", urlHandler.Create)
-	router.Delete("/{shortCode}", urlHandler.Delete)
+	// Register versioned API routes
+	apiConfig := &apiv1.Config{
+		URLService:   urlService,
+		PgPool:       pool,
+		RedisClient:  redisClient,
+		ShuttingDown: &isShuttingDown,
+	}
+	apiv1.RegisterRoutes(router, apiConfig)
 
 	// HTTP Server configuration
 	port := os.Getenv("APP_PORT")
