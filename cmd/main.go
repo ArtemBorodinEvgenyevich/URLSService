@@ -3,28 +3,25 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	cache_redis "github.com/ArtemBorodinEvgenyevich/URLSService/internal/cache/redis"
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/config"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/handler"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository/postgres"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -47,18 +44,22 @@ func main() {
 		log.Println("Warning: .env file not found, using system environment variables")
 	}
 
-	// Build database connection string from environment variables
-	dbURL := os.Getenv("DB_URL")
-	if dbURL == "" {
-		// Construct DB_URL from individual components
-		host := getEnvOrDefault("POSTGRES_HOST", "localhost")
-		port := getEnvOrDefault("POSTGRES_PORT", "5432")
-		user := getEnvOrDefault("POSTGRES_USER", "urlshortener")
-		password := getEnvOrDefault("POSTGRES_PASSWORD", "yourpassword")
-		dbName := getEnvOrDefault("POSTGRES_DB", "urlshortener")
+	// Load database configuration from environment
+	log.Println("⚙️  Loading database configuration...")
+	dbConfig, err := config.LoadDatabaseConfigFromEnv()
+	if err != nil {
+		log.Printf("❌ Failed to load database configuration: %v\n", err)
+		exitCode = 1
+		return
+	}
 
-		dbURL = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
-			user, password, host, port, dbName)
+	// Load Redis configuration from environment
+	log.Println("⚙️  Loading Redis configuration...")
+	redisConfig, err := config.LoadRedisConfigFromEnv()
+	if err != nil {
+		log.Printf("❌ Failed to load Redis configuration: %v\n", err)
+		exitCode = 1
+		return
 	}
 
 	// Setup signal context - cancels on sigterm or sigint
@@ -75,9 +76,9 @@ func main() {
 	ongoingCtx, stopOngoingGracefully := context.WithCancel(context.Background())
 	defer stopOngoingGracefully()
 
-	// Create pool connection to db
+	// Create pool connection to db with configured timeouts
 	log.Println("📦 Connecting to PostgreSQL...")
-	pool, err := pgxpool.New(context.Background(), dbURL)
+	pool, err := dbConfig.CreatePool(context.Background())
 	if err != nil {
 		log.Printf("❌ Unable to create connection pool: %v\n", err)
 		exitCode = 1
@@ -88,17 +89,16 @@ func main() {
 		pool.Close()
 		log.Println("✅ PostgreSQL connection pool closed")
 	}()
+	log.Println("✅ Successfully connected to PostgreSQL")
 
-	// verify connection
-	if err := pool.Ping(context.Background()); err != nil {
-		log.Printf("❌ Unable to connect to database: %v\n", err)
+	// Create Redis client with configured timeouts
+	log.Println("📦 Connecting to Redis...")
+	redisClient, err := redisConfig.CreateClient(context.Background())
+	if err != nil {
+		log.Printf("❌ Unable to connect to Redis: %v\n", err)
 		exitCode = 1
 		return
 	}
-	log.Println("✅ Successfully connected to PostgreSQL")
-
-	// Redis setup
-	redisClient := setupRedis(context.Background())
 	defer func() {
 		log.Println("🔌 Closing Redis connection...")
 		if err := redisClient.Close(); err != nil {
@@ -107,9 +107,10 @@ func main() {
 			log.Println("✅ Redis connection closed")
 		}
 	}()
+	log.Println("✅ Successfully connected to Redis")
 
 	// Setup DI containers
-	postgresRepo := postgres.NewURLRepository(pool)
+	postgresRepo := postgres.NewURLRepository(pool, dbConfig.QueryTimeout())
 
 	urlCache := cache_redis.NewURLCache(redisClient)
 	urlRepo := repository.NewCachingRepository(postgresRepo, urlCache)
@@ -204,57 +205,4 @@ func main() {
 	}
 
 	log.Println("🎉 Application shutdown complete")
-}
-
-func getEnvOrDefault(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return defaultValue
-}
-
-func getEnvAsInt(key string, defaultValue int) int {
-	valueStr := os.Getenv(key)
-	if valueStr == "" {
-		return defaultValue
-	}
-
-	value, err := strconv.Atoi(valueStr)
-	if err != nil {
-		return defaultValue
-	}
-
-	return value
-}
-
-func setupRedis(ctx context.Context) *redis.Client {
-	host := getEnvOrDefault("REDIS_HOST", "localhost")
-	port := getEnvOrDefault("REDIS_PORT", "6379")
-	password := os.Getenv("REDIS_PASSWORD")
-	db := getEnvAsInt("REDIS_DB", 0)
-
-	log.Printf("📦 Connecting to Redis at %s:%s...", host, port)
-
-	client := redis.NewClient(&redis.Options{
-		Addr:         fmt.Sprintf("%s:%s", host, port),
-		Password:     password,
-		DB:           db,
-		DialTimeout:  5 * time.Second,
-		ReadTimeout:  3 * time.Second,
-		WriteTimeout: 3 * time.Second,
-		PoolSize:     10,
-		MinIdleConns: 5,
-		MaxRetries:   3,
-	})
-
-	// verify connection
-	pingCtx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-
-	if err := client.Ping(pingCtx).Err(); err != nil {
-		log.Fatalf("❌ Unable to connect to Redis: %v", err)
-	}
-
-	log.Println("✓ Successfully connected to Redis")
-	return client
 }
