@@ -10,6 +10,7 @@ import (
 
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/domain"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -125,8 +126,7 @@ func generateShortCode() (string, error) {
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		// TODO: more readable type assertion
-		return pgErr.Code == "23505"
+		return pgErr.Code == pgerrcode.UniqueViolation
 	}
 
 	return false
