@@ -1,0 +1,92 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/domain"
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository"
+	sq "github.com/Masterminds/squirrel"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type urlRepository struct {
+	psql     sq.StatementBuilderType
+	connPool *pgxpool.Pool
+}
+
+func NewURLRepository(connPool *pgxpool.Pool) repository.URLRepository {
+	return &urlRepository{
+		connPool: connPool,
+		psql:     sq.StatementBuilder.PlaceholderFormat(sq.Dollar),
+	}
+}
+
+func (repo *urlRepository) GetByShortCode(ctx context.Context, shortCode string) (*domain.URL, error) {
+	query, args, err := repo.psql.
+		Select("short_code", "original_url", "expires_at", "created_at").
+		From("urls").
+		Where(sq.Eq{"short_code": shortCode}).
+		Where(sq.Gt{"expires_at": time.Now()}).
+		ToSql()
+	if err != nil {
+		return nil, err
+	}
+
+	url := &domain.URL{}
+
+	err = repo.connPool.QueryRow(ctx, query, args...).Scan(
+		&url.ShortCode,
+		&url.OriginalURL,
+		&url.ExpiresAt,
+		&url.CreatedAt,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil, repository.ErrNotFound
+		default:
+			return nil, err
+		}
+	}
+
+	return url, nil
+}
+
+func (repo *urlRepository) Delete(ctx context.Context, shortCode string) error {
+	query, args, err := repo.psql.
+		Delete("urls").
+		Where(sq.Eq{"short_code": shortCode}).
+		ToSql()
+	if err != nil {
+		return err
+	}
+
+	res, err := repo.connPool.Exec(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+
+	if res.RowsAffected() == 0 {
+		return repository.ErrNotFound
+	}
+
+	return nil
+}
+
+func (repo *urlRepository) Create(ctx context.Context, url *domain.URL) error {
+	query, args, err := repo.psql.
+		Insert("urls").
+		Columns("short_code", "original_url", "expires_at", "created_at").
+		Values(url.ShortCode, url.OriginalURL, url.ExpiresAt, url.CreatedAt).
+		ToSql()
+	if err != nil {
+		return err
+	}
+
+	_, err = repo.connPool.Exec(ctx, query, args...)
+
+	return err
+}
