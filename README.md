@@ -31,16 +31,6 @@ return nil, ErrInvalidURL
 
 Исправление: Использовать slog или zap/zerolog
 
-13. Отсутствует context timeout для БД ⚠️
-
-Файл: internal/repository/postgres/url.go
-
-Проблема:
-- Запросы к БД могут висеть бесконечно
-- Нет контроля над длительными запросами
-
-Исправление: context.WithTimeout в repository
-
   ---
 14. Нет обработки ошибок JSON encoding ⚠️
 
@@ -52,15 +42,6 @@ json.NewEncoder(w).Encode(response)  // ❌ Игнорируется ошибк�
   ---
 
 📋 СРЕДНИЙ ПРИОРИТЕТ (Best Practices)
-17. Отсутствует .dockerignore
-
-Проблема:
-- .git, .idea, bin копируются в Docker образ
-- Увеличивается размер образа
-
-Исправление: Создать .dockerignore
-
-
 19. Отсутствуют тесты
 
 Проблема:
@@ -78,30 +59,6 @@ json.NewEncoder(w).Encode(response)  // ❌ Игнорируется ошибк�
 - Нет линтера
 
 Исправление: GitHub Actions / GitLab CI
-
-  ---
-21. Hardcoded значения
-
-Файл: internal/service/url.go:16
-const maxRetries = 3  // ❌ Должно быть в конфиге
-
-  ---
-
-23. Нет версионирования API
-
-Проблема:
-- Нельзя обновить API без breaking changes
-- Нет /v1/ в URL
-
-  ---
-
-26. Нет OpenAPI/Swagger документации
-
-Проблема:
-- Нет документации API для frontend
-- Нельзя автоматически генерировать клиенты
-
-  ---
 
 🔧 НИЗКИЙ ПРИОРИТЕТ (Улучшения)
 
