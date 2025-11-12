@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"log"
 	"time"
 
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/cache"
@@ -30,7 +29,7 @@ func (r *cachingRepository) Create(ctx context.Context, url *domain.URL) error {
 	cacheTTL := time.Until(url.ExpiresAt)
 	if cacheTTL > 0 {
 		if err = r.cache.Set(ctx, url.ShortCode, url, cacheTTL); err != nil {
-			log.Printf("failed to cache URL after create: %v", err)
+			return err
 		}
 	}
 
@@ -51,7 +50,7 @@ func (r *cachingRepository) GetByShortCode(ctx context.Context, shortCode string
 	cacheTTL := time.Until(url.ExpiresAt)
 	if cacheTTL > 0 {
 		if err = r.cache.Set(ctx, url.ShortCode, url, cacheTTL); err != nil {
-			log.Printf("failed to cache URL after DB read: %v", err)
+			return nil, err
 		}
 	}
 
@@ -64,8 +63,8 @@ func (r *cachingRepository) Delete(ctx context.Context, shortCode string) error 
 		return err
 	}
 
-	if err := r.cache.Delete(ctx, shortCode); err != nil {
-		log.Printf("failed to invalidate cache for short_code %s: %v", shortCode, err)
+	if err = r.cache.Delete(ctx, shortCode); err != nil {
+		return err
 	}
 
 	return nil

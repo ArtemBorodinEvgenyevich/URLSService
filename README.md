@@ -20,26 +20,6 @@ return nil, ErrInvalidURL
 
 Исправление: Валидация с net/url и проверка схемы
 
-9. Нет structured logging ⚠️
-
-Файл: Весь проект использует log.Printf
-
-Проблема:
-- Невозможно парсить логи
-- Нет контекста (request ID, user ID, etc.)
-- Нельзя фильтровать по уровням
-
-Исправление: Использовать slog или zap/zerolog
-
-  ---
-14. Нет обработки ошибок JSON encoding ⚠️
-
-Файл: internal/handler/url.go:64,89
-json.NewEncoder(w).Encode(response)  // ❌ Игнорируется ошибка
-
-Исправление: Проверять ошибку
-
-  ---
 
 📋 СРЕДНИЙ ПРИОРИТЕТ (Best Practices)
 19. Отсутствуют тесты
