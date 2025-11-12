@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/domain"
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/logger"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository"
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.uber.org/zap"
 )
 
 type urlRepository struct {
@@ -43,6 +45,7 @@ func (repo *urlRepository) GetByShortCode(ctx context.Context, shortCode string)
 
 	url := &domain.URL{}
 
+	logger.DebugCtx(ctx, "PsQL query:", zap.String("query", query), zap.Any("args", args))
 	err = repo.connPool.QueryRow(ctx, query, args...).Scan(
 		&url.ShortCode,
 		&url.OriginalURL,
@@ -74,6 +77,7 @@ func (repo *urlRepository) Delete(ctx context.Context, shortCode string) error {
 		return err
 	}
 
+	logger.DebugCtx(ctx, "PsQL query:", zap.String("query", query), zap.Any("args", args))
 	res, err := repo.connPool.Exec(ctx, query, args...)
 	if err != nil {
 		return err
@@ -100,6 +104,7 @@ func (repo *urlRepository) Create(ctx context.Context, url *domain.URL) error {
 		return err
 	}
 
+	logger.DebugCtx(ctx, "PsQL query:", zap.String("query", query), zap.Any("args", args))
 	_, err = repo.connPool.Exec(ctx, query, args...)
 
 	return err

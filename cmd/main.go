@@ -13,15 +13,18 @@ import (
 	"syscall"
 	"time"
 
+	api_middleware "github.com/ArtemBorodinEvgenyevich/URLSService/internal/api/middleware"
 	apiv1 "github.com/ArtemBorodinEvgenyevich/URLSService/internal/api/v1"
 	cache_redis "github.com/ArtemBorodinEvgenyevich/URLSService/internal/cache/redis"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/config"
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/logger"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/repository/postgres"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/joho/godotenv"
+	"go.uber.org/zap"
 )
 
 const (
@@ -36,28 +39,34 @@ func main() {
 	exitCode := 0
 	defer func() { os.Exit(exitCode) }()
 
-	log.Println("🚀 URL Shortener starting...")
+	// Logger initialize
+	if err := logger.Initialize(); err != nil {
+		log.Fatal("Failed to initialize logger:", err)
+	}
+	defer logger.Sync()
+
+	logger.Info("URL Shortener starting")
 
 	// Load environment variables
 	envFilePath := filepath.Join("docker", ".env")
 	if err := godotenv.Load(envFilePath); err != nil {
-		log.Println("Warning: .env file not found, using system environment variables")
+		logger.Warn("Warning: .env file not found, using system environment variables")
 	}
 
 	// Load database configuration from environment
-	log.Println("⚙️  Loading database configuration...")
+	logger.Info("Loading database configuration")
 	dbConfig, err := config.LoadDatabaseConfigFromEnv()
 	if err != nil {
-		log.Printf("❌ Failed to load database configuration: %v\n", err)
+		logger.Error("Failed to load database configuration", zap.Error(err))
 		exitCode = 1
 		return
 	}
 
 	// Load Redis configuration from environment
-	log.Println("⚙️  Loading Redis configuration...")
+	logger.Info("Loading Redis configuration")
 	redisConfig, err := config.LoadRedisConfigFromEnv()
 	if err != nil {
-		log.Printf("❌ Failed to load Redis configuration: %v\n", err)
+		logger.Error("Failed to load Redis configuration", zap.Error(err))
 		exitCode = 1
 		return
 	}
@@ -77,37 +86,37 @@ func main() {
 	defer stopOngoingGracefully()
 
 	// Create pool connection to db with configured timeouts
-	log.Println("📦 Connecting to PostgreSQL...")
+	logger.Info("Connecting to PostgreSQL")
 	pool, err := dbConfig.CreatePool(context.Background())
 	if err != nil {
-		log.Printf("❌ Unable to create connection pool: %v\n", err)
+		logger.Error("Unable to create connection pool", zap.Error(err))
 		exitCode = 1
 		return
 	}
 	defer func() {
-		log.Println("🔌 Closing PostgreSQL connection pool...")
+		logger.Info("Closing PostgreSQL connection pool")
 		pool.Close()
-		log.Println("✅ PostgreSQL connection pool closed")
+		logger.Info("PostgreSQL connection pool closed")
 	}()
-	log.Println("✅ Successfully connected to PostgreSQL")
+	logger.Info("Successfully connected to PostgreSQL")
 
 	// Create Redis client with configured timeouts
-	log.Println("📦 Connecting to Redis...")
+	logger.Info("Connecting to Redis")
 	redisClient, err := redisConfig.CreateClient(context.Background())
 	if err != nil {
-		log.Printf("❌ Unable to connect to Redis: %v\n", err)
+		logger.Error("Unable to connect to Redis", zap.Error(err))
 		exitCode = 1
 		return
 	}
 	defer func() {
-		log.Println("🔌 Closing Redis connection...")
+		logger.Info("Closing Redis connection")
 		if err := redisClient.Close(); err != nil {
-			log.Printf("⚠️  Error closing Redis connection: %v", err)
+			logger.Error("Error closing Redis connection", zap.Error(err))
 		} else {
-			log.Println("✅ Redis connection closed")
+			logger.Info("Redis connection closed")
 		}
 	}()
-	log.Println("✅ Successfully connected to Redis")
+	logger.Info("Successfully connected to Redis")
 
 	// Setup DI containers
 	postgresRepo := postgres.NewURLRepository(pool, dbConfig.QueryTimeout())
@@ -118,10 +127,10 @@ func main() {
 
 	// Setup chi router
 	router := chi.NewRouter()
-	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.RequestID)
 	router.Use(middleware.RealIP)
+	router.Use(api_middleware.Logging())
 	router.Use(middleware.Timeout(60 * time.Second))
 
 	// Register versioned API routes
@@ -155,52 +164,61 @@ func main() {
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("Unable to start server: %v\n", err)
+			logger.Error("Unable to start server", zap.Error(err))
 			exitCode = 1
 			stop()
 		}
-		log.Printf("✅ Server listening on port %s", port)
+		logger.Info("Server listening on port", zap.String("port", port))
 	}()
 
 	// Wait for shutdown signal
 	<-rootCtx.Done()
 	stop()
 
-	log.Println("\n🛑 Received shutdown signal")
+	logger.Info("Received shutdown signal")
 
 	// readiness prob should start to return 503
-	log.Println("📍 Phase 1: Marking service as unavailable...")
+	logger.Info("Marking service as unavailable")
 	isShuttingDown.Store(true)
 
 	// give time for load balancer to notice service is unavailable
-	log.Printf("📍 Phase 2: Waiting %v for load balancer to drain traffic...", readinessDrainDelay)
+	logger.Info(
+		"Waiting for load balancer to drain traffic",
+		zap.Duration("duration", readinessDrainDelay),
+	)
 	time.Sleep(readinessDrainDelay)
 
 	// graceful shutdown
-	log.Printf("📍 Phase 3: Shutting down server (timeout: %v)...", shutdownPeriod)
+	logger.Info(
+		"Shutting down server",
+		zap.Duration("duration", shutdownPeriod),
+	)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownPeriod)
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Printf("⚠️  Graceful shutdown failed: %v", err)
-		log.Println("📍 Phase 4: Cancelling ongoing requests...")
+		logger.Warn("Graceful shutdown failed", zap.Error(err))
+		logger.Info("Cancelling ongoing requests")
 
 		// cancel ongoing requests
 		stopOngoingGracefully()
 
 		// hard timeout
-		log.Printf("📍 Phase 5: Waiting %v for forced cancellation...", shutdownHardPeriod)
+		logger.Info(
+			"Waiting for forced cancellation",
+			zap.Duration("duration", shutdownHardPeriod),
+		)
 		time.Sleep(shutdownHardPeriod)
 
-		log.Println("⚠️  Forcing server to close...")
+		logger.Warn("Forcing server to close")
 		if err := server.Close(); err != nil {
-			log.Printf("❌ Error forcing server close: %v", err)
+			logger.Error("Error forcing server close", zap.Error(err))
 			exitCode = 1
 		}
 
 	} else {
-		log.Println("✅ Server stopped gracefully")
+		logger.Info("Server stopped gracefully")
 	}
 
-	log.Println("🎉 Application shutdown complete")
+	logger.Info("Application shutdown complete")
 }

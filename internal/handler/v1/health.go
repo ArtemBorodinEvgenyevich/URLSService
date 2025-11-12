@@ -2,13 +2,14 @@ package v1
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"sync/atomic"
 	"time"
 
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/logger"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 type HealthHandler struct {
@@ -30,23 +31,25 @@ func (h *HealthHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
 	response := HealthResponse{
 		Status: "ok",
 	}
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(r.Context(), w, http.StatusOK, response)
 }
 
 // ReadinessCheck checks if the service is ready to accept traffic
 // It verifies database connections and checks if the service is shutting down
 func (h *HealthHandler) ReadinessCheck(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	// Check if service is shutting down
 	if h.shuttingDown.Load() {
 		response := ReadinessResponse{
 			Status: "unavailable",
 			Reason: "shutting down",
 		}
-		respondWithJSON(w, http.StatusServiceUnavailable, response)
+		respondWithJSON(ctx, w, http.StatusServiceUnavailable, response)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	opCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
 	response := ReadinessResponse{
@@ -54,24 +57,24 @@ func (h *HealthHandler) ReadinessCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check PostgreSQL connection
-	if err := h.pgPool.Ping(ctx); err != nil {
-		log.Printf("[WARN] PostgreSQL health check failed: %v", err)
+	if err := h.pgPool.Ping(opCtx); err != nil {
+		logger.WarnCtx(ctx, "PostgreSQL health check failed", zap.Error(err))
 		response.Status = "unavailable"
 		response.Postgres = "down"
-		respondWithJSON(w, http.StatusServiceUnavailable, response)
+		respondWithJSON(ctx, w, http.StatusServiceUnavailable, response)
 		return
 	}
 	response.Postgres = "up"
 
 	// Check Redis connection
-	if err := h.redisClient.Ping(ctx).Err(); err != nil {
-		log.Printf("[WARN] Redis health check failed: %v", err)
+	if err := h.redisClient.Ping(opCtx).Err(); err != nil {
+		logger.WarnCtx(ctx, "Redis health check failed", zap.Error(err))
 		response.Status = "unavailable"
 		response.Redis = "down"
-		respondWithJSON(w, http.StatusServiceUnavailable, response)
+		respondWithJSON(ctx, w, http.StatusServiceUnavailable, response)
 		return
 	}
 	response.Redis = "up"
 
-	respondWithJSON(w, http.StatusOK, response)
+	respondWithJSON(ctx, w, http.StatusOK, response)
 }
