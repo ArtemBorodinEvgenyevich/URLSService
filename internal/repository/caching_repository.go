@@ -46,17 +46,17 @@ func (r *cachingRepository) GetByShortCode(ctx context.Context, shortCode string
 		return url, nil
 	}
 	if errors.Is(err, redis.ErrNegativeCached) {
-		logger.InfoCtx(ctx, "Redis not found, get negative cache")
+		logger.RedisLogInfoCtx(ctx, "Key not found, get negative cache")
 		return nil, ErrNotFound
 	}
 	if !errors.Is(err, redis.ErrCacheMiss) {
-		logger.ErrorCtx(ctx, "Redis get cache error:", zap.Error(err))
+		logger.RedisLogErrorCtx(ctx, "Cache error:", zap.Error(err))
 	}
 
 	url, err = r.repo.GetByShortCode(ctx, shortCode)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			logger.InfoCtx(ctx, "Redis not found, set negative cache")
+			logger.RedisLogInfoCtx(ctx, "Key not found, set negative cache")
 			_ = r.cache.SetNegativeCache(ctx, shortCode)
 		}
 		return nil, err

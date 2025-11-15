@@ -35,22 +35,6 @@ func Sync() error {
 	return nil
 }
 
-func Info(msg string, fields ...zap.Field) {
-	L().WithOptions(zap.AddCallerSkip(1)).Info(msg, fields...)
-}
-
-func Debug(msg string, fields ...zap.Field) {
-	L().WithOptions(zap.AddCallerSkip(1)).Debug(msg, fields...)
-}
-
-func Error(msg string, fields ...zap.Field) {
-	L().WithOptions(zap.AddCallerSkip(1)).Error(msg, fields...)
-}
-
-func Warn(msg string, fields ...zap.Field) {
-	L().WithOptions(zap.AddCallerSkip(1)).Warn(msg, fields...)
-}
-
 func newLogger() (*zap.Logger, error) {
 	env := os.Getenv("ENV")
 	var config zap.Config
@@ -71,6 +55,7 @@ func developmentConfig() zap.Config {
 		Encoding:    "console",
 		EncoderConfig: zapcore.EncoderConfig{
 			TimeKey:        "@timestamp",
+			NameKey:        "logger",
 			LevelKey:       "level",
 			MessageKey:     "message",
 			CallerKey:      "caller",
@@ -93,6 +78,7 @@ func productionConfig() zap.Config {
 		Encoding:    "json",
 		EncoderConfig: zapcore.EncoderConfig{
 			TimeKey:        "@timestamp",
+			NameKey:        "logger",
 			LevelKey:       "level",
 			MessageKey:     "message",
 			CallerKey:      "caller",

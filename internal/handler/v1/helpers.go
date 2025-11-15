@@ -15,7 +15,7 @@ func respondWithJSON(ctx context.Context, w http.ResponseWriter, statusCode int,
 	w.WriteHeader(statusCode)
 	if payload != nil {
 		if err := json.NewEncoder(w).Encode(payload); err != nil {
-			logger.ErrorCtx(ctx, "Failed to encode JSON response", zap.Error(err))
+			logger.AppLogErrorCtx(ctx, "Failed to encode JSON response", zap.Error(err))
 		}
 	}
 }

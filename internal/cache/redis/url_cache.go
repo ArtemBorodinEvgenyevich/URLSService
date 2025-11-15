@@ -44,7 +44,6 @@ func (u *urlCache) Get(ctx context.Context, shortCode string) (*domain.URL, erro
 	if err != nil {
 		return nil, fmt.Errorf("redis mget error: %w", err)
 	}
-
 	if rdbMGetRes[NotFoundCacheKey] != nil {
 		return nil, ErrNegativeCached
 	}
@@ -58,7 +57,7 @@ func (u *urlCache) Get(ctx context.Context, shortCode string) (*domain.URL, erro
 	}
 
 	var url domain.URL
-	if err := json.Unmarshal([]byte(data), &url); err != nil {
+	if err = json.Unmarshal([]byte(data), &url); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal cached URL: %w", err)
 	}
 
@@ -67,14 +66,13 @@ func (u *urlCache) Get(ctx context.Context, shortCode string) (*domain.URL, erro
 
 func (u *urlCache) Set(ctx context.Context, shortCode string, url *domain.URL, ttl time.Duration) error {
 	keys := createCacheKeys(shortCode)
+	if ttl == 0 {
+		ttl = defaultTTL
+	}
 
 	data, err := json.Marshal(url)
 	if err != nil {
 		return fmt.Errorf("failed to marshal cached URL: %w", err)
-	}
-
-	if ttl == 0 {
-		ttl = defaultTTL
 	}
 
 	pipe := u.client.Pipeline()
