@@ -2,10 +2,14 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/cache"
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/cache/redis"
 	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/domain"
+	"github.com/ArtemBorodinEvgenyevich/URLSService/internal/logger"
+	"go.uber.org/zap"
 )
 
 type cachingRepository struct {
@@ -41,9 +45,20 @@ func (r *cachingRepository) GetByShortCode(ctx context.Context, shortCode string
 	if err == nil {
 		return url, nil
 	}
+	if errors.Is(err, redis.ErrNegativeCached) {
+		logger.RedisLogInfoCtx(ctx, "Key not found, get negative cache")
+		return nil, ErrNotFound
+	}
+	if !errors.Is(err, redis.ErrCacheMiss) {
+		logger.RedisLogErrorCtx(ctx, "Cache error:", zap.Error(err))
+	}
 
 	url, err = r.repo.GetByShortCode(ctx, shortCode)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			logger.RedisLogInfoCtx(ctx, "Key not found, set negative cache")
+			_ = r.cache.SetNegativeCache(ctx, shortCode)
+		}
 		return nil, err
 	}
 

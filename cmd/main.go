@@ -43,30 +43,35 @@ func main() {
 	if err := logger.Initialize(); err != nil {
 		log.Fatal("Failed to initialize logger:", err)
 	}
-	defer logger.Sync()
+	defer func() {
+		err := logger.Sync()
+		if err != nil {
+			logger.AppLogError("Logger sync error, can't flush buffered logs")
+		}
+	}()
 
-	logger.Info("URL Shortener starting")
+	logger.AppLogInfo("URL Shortener starting")
 
 	// Load environment variables
 	envFilePath := filepath.Join("docker", ".env")
 	if err := godotenv.Load(envFilePath); err != nil {
-		logger.Warn("Warning: .env file not found, using system environment variables")
+		logger.AppLogWarn("Warning: .env file not found, using system environment variables")
 	}
 
 	// Load database configuration from environment
-	logger.Info("Loading database configuration")
+	logger.AppLogInfo("Loading database configuration")
 	dbConfig, err := config.LoadDatabaseConfigFromEnv()
 	if err != nil {
-		logger.Error("Failed to load database configuration", zap.Error(err))
+		logger.AppLogError("Failed to load database configuration", zap.Error(err))
 		exitCode = 1
 		return
 	}
 
 	// Load Redis configuration from environment
-	logger.Info("Loading Redis configuration")
+	logger.AppLogInfo("Loading Redis configuration")
 	redisConfig, err := config.LoadRedisConfigFromEnv()
 	if err != nil {
-		logger.Error("Failed to load Redis configuration", zap.Error(err))
+		logger.AppLogError("Failed to load Redis configuration", zap.Error(err))
 		exitCode = 1
 		return
 	}
@@ -86,37 +91,37 @@ func main() {
 	defer stopOngoingGracefully()
 
 	// Create pool connection to db with configured timeouts
-	logger.Info("Connecting to PostgreSQL")
+	logger.AppLogInfo("Connecting to PostgreSQL")
 	pool, err := dbConfig.CreatePool(context.Background())
 	if err != nil {
-		logger.Error("Unable to create connection pool", zap.Error(err))
+		logger.AppLogError("Unable to create connection pool", zap.Error(err))
 		exitCode = 1
 		return
 	}
 	defer func() {
-		logger.Info("Closing PostgreSQL connection pool")
+		logger.AppLogInfo("Closing PostgreSQL connection pool")
 		pool.Close()
-		logger.Info("PostgreSQL connection pool closed")
+		logger.AppLogInfo("PostgreSQL connection pool closed")
 	}()
-	logger.Info("Successfully connected to PostgreSQL")
+	logger.AppLogInfo("Successfully connected to PostgreSQL")
 
 	// Create Redis client with configured timeouts
-	logger.Info("Connecting to Redis")
+	logger.AppLogInfo("Connecting to Redis")
 	redisClient, err := redisConfig.CreateClient(context.Background())
 	if err != nil {
-		logger.Error("Unable to connect to Redis", zap.Error(err))
+		logger.AppLogError("Unable to connect to Redis", zap.Error(err))
 		exitCode = 1
 		return
 	}
 	defer func() {
-		logger.Info("Closing Redis connection")
+		logger.AppLogInfo("Closing Redis connection")
 		if err := redisClient.Close(); err != nil {
-			logger.Error("Error closing Redis connection", zap.Error(err))
+			logger.AppLogError("Error closing Redis connection", zap.Error(err))
 		} else {
-			logger.Info("Redis connection closed")
+			logger.AppLogInfo("Redis connection closed")
 		}
 	}()
-	logger.Info("Successfully connected to Redis")
+	logger.AppLogInfo("Successfully connected to Redis")
 
 	// Setup DI containers
 	postgresRepo := postgres.NewURLRepository(pool, dbConfig.QueryTimeout())
@@ -164,32 +169,32 @@ func main() {
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("Unable to start server", zap.Error(err))
+			logger.AppLogError("Unable to start server", zap.Error(err))
 			exitCode = 1
 			stop()
 		}
-		logger.Info("Server listening on port", zap.String("port", port))
+		logger.AppLogInfo("Server listening on port", zap.String("port", port))
 	}()
 
 	// Wait for shutdown signal
 	<-rootCtx.Done()
 	stop()
 
-	logger.Info("Received shutdown signal")
+	logger.AppLogInfo("Received shutdown signal")
 
 	// readiness prob should start to return 503
-	logger.Info("Marking service as unavailable")
+	logger.AppLogInfo("Marking service as unavailable")
 	isShuttingDown.Store(true)
 
 	// give time for load balancer to notice service is unavailable
-	logger.Info(
+	logger.AppLogInfo(
 		"Waiting for load balancer to drain traffic",
 		zap.Duration("duration", readinessDrainDelay),
 	)
 	time.Sleep(readinessDrainDelay)
 
 	// graceful shutdown
-	logger.Info(
+	logger.AppLogInfo(
 		"Shutting down server",
 		zap.Duration("duration", shutdownPeriod),
 	)
@@ -197,28 +202,28 @@ func main() {
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Warn("Graceful shutdown failed", zap.Error(err))
-		logger.Info("Cancelling ongoing requests")
+		logger.AppLogWarn("Graceful shutdown failed", zap.Error(err))
+		logger.AppLogInfo("Cancelling ongoing requests")
 
 		// cancel ongoing requests
 		stopOngoingGracefully()
 
 		// hard timeout
-		logger.Info(
+		logger.AppLogInfo(
 			"Waiting for forced cancellation",
 			zap.Duration("duration", shutdownHardPeriod),
 		)
 		time.Sleep(shutdownHardPeriod)
 
-		logger.Warn("Forcing server to close")
+		logger.AppLogWarn("Forcing server to close")
 		if err := server.Close(); err != nil {
-			logger.Error("Error forcing server close", zap.Error(err))
+			logger.AppLogError("Error forcing server close", zap.Error(err))
 			exitCode = 1
 		}
 
 	} else {
-		logger.Info("Server stopped gracefully")
+		logger.AppLogInfo("Server stopped gracefully")
 	}
 
-	logger.Info("Application shutdown complete")
+	logger.AppLogInfo("Application shutdown complete")
 }

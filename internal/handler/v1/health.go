@@ -58,7 +58,7 @@ func (h *HealthHandler) ReadinessCheck(w http.ResponseWriter, r *http.Request) {
 
 	// Check PostgreSQL connection
 	if err := h.pgPool.Ping(opCtx); err != nil {
-		logger.WarnCtx(ctx, "PostgreSQL health check failed", zap.Error(err))
+		logger.PgLogWarnCtx(ctx, "PostgreSQL health check failed", zap.Error(err))
 		response.Status = "unavailable"
 		response.Postgres = "down"
 		respondWithJSON(ctx, w, http.StatusServiceUnavailable, response)
@@ -68,7 +68,7 @@ func (h *HealthHandler) ReadinessCheck(w http.ResponseWriter, r *http.Request) {
 
 	// Check Redis connection
 	if err := h.redisClient.Ping(opCtx).Err(); err != nil {
-		logger.WarnCtx(ctx, "Redis health check failed", zap.Error(err))
+		logger.RedisLogWarnCtx(ctx, "Redis health check failed", zap.Error(err))
 		response.Status = "unavailable"
 		response.Redis = "down"
 		respondWithJSON(ctx, w, http.StatusServiceUnavailable, response)

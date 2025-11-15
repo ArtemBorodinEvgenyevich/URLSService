@@ -26,7 +26,7 @@ func (h *URLHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.ErrorCtx(ctx, "Failed to decode request body", zap.Error(err))
+		logger.AppLogErrorCtx(ctx, "Failed to decode request body", zap.Error(err))
 		respondWithError(ctx, w, http.StatusBadRequest, "Invalid request body", err.Error())
 		return
 	}
@@ -35,19 +35,19 @@ func (h *URLHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidURL):
-			logger.WarnCtx(ctx, "Invalid URL provided",
+			logger.AppLogInfoCtx(ctx, "Invalid URL provided",
 				zap.String("url", req.URL),
 				zap.Error(err),
 			)
 			respondWithError(ctx, w, http.StatusBadRequest, "Invalid URL", err.Error())
 		case errors.Is(err, service.ErrInvalidTTL):
-			logger.WarnCtx(ctx, "Invalid URL provided",
+			logger.AppLogInfoCtx(ctx, "Invalid URL provided",
 				zap.Int("ttl", req.TTL),
 				zap.Error(err),
 			)
 			respondWithError(ctx, w, http.StatusBadRequest, "Invalid TTL", err.Error())
 		default:
-			logger.ErrorCtx(ctx, "Failed to create URL",
+			logger.AppLogErrorCtx(ctx, "Failed to create URL",
 				zap.Error(err),
 				zap.String("url", req.URL),
 			)
@@ -70,7 +70,7 @@ func (h *URLHandler) Get(w http.ResponseWriter, r *http.Request) {
 	shortCode := chi.URLParam(r, "shortCode")
 
 	if shortCode == "" {
-		logger.WarnCtx(ctx, "Empty short code provided")
+		logger.AppLogInfoCtx(ctx, "Empty short code provided")
 		respondWithError(ctx, w, http.StatusBadRequest, "Short code is required", "")
 		return
 	}
@@ -79,12 +79,12 @@ func (h *URLHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrNotFound):
-			logger.WarnCtx(ctx, "URL not found",
+			logger.AppLogInfoCtx(ctx, "URL not found",
 				zap.String("short_code", shortCode),
 			)
 			respondWithError(ctx, w, http.StatusNotFound, "URL not found", "")
 		default:
-			logger.ErrorCtx(ctx, "Failed to get URL",
+			logger.AppLogErrorCtx(ctx, "Failed to get URL",
 				zap.Error(err),
 				zap.String("short_code", shortCode),
 			)
@@ -107,7 +107,7 @@ func (h *URLHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	shortCode := chi.URLParam(r, "shortCode")
 
 	if shortCode == "" {
-		logger.WarnCtx(ctx, "Empty short code provided")
+		logger.AppLogInfoCtx(ctx, "Empty short code provided")
 		respondWithError(ctx, w, http.StatusBadRequest, "Short code is required", "")
 		return
 	}
@@ -116,12 +116,12 @@ func (h *URLHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrNotFound):
-			logger.WarnCtx(ctx, "URL not found",
+			logger.AppLogInfoCtx(ctx, "URL not found",
 				zap.String("short_code", shortCode),
 			)
 			respondWithError(ctx, w, http.StatusNotFound, "URL not found", "")
 		default:
-			logger.ErrorCtx(ctx, "Failed to delete URL",
+			logger.AppLogErrorCtx(ctx, "Failed to delete URL",
 				zap.Error(err),
 				zap.String("short_code", shortCode),
 			)

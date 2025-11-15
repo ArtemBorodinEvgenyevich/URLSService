@@ -40,12 +40,13 @@ func (repo *urlRepository) GetByShortCode(ctx context.Context, shortCode string)
 		Where(sq.Gt{"expires_at": time.Now()}).
 		ToSql()
 	if err != nil {
+		logger.PgLogErrorCtx(ctx, "Can't build query", zap.Error(err))
 		return nil, err
 	}
+	logger.PgLogInfo("Query:", zap.String("query", query), zap.Any("args", args))
 
 	url := &domain.URL{}
 
-	logger.DebugCtx(ctx, "PsQL query:", zap.String("query", query), zap.Any("args", args))
 	err = repo.connPool.QueryRow(ctx, query, args...).Scan(
 		&url.ShortCode,
 		&url.OriginalURL,
@@ -55,8 +56,10 @@ func (repo *urlRepository) GetByShortCode(ctx context.Context, shortCode string)
 	if err != nil {
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
+			logger.PgLogInfoCtx(ctx, "", zap.Error(err))
 			return nil, repository.ErrNotFound
 		default:
+			logger.PgLogErrorCtx(ctx, "Can't execute query", zap.Error(err))
 			return nil, err
 		}
 	}
@@ -74,12 +77,14 @@ func (repo *urlRepository) Delete(ctx context.Context, shortCode string) error {
 		Where(sq.Eq{"short_code": shortCode}).
 		ToSql()
 	if err != nil {
+		logger.PgLogErrorCtx(ctx, "Can't build query", zap.Error(err))
 		return err
 	}
+	logger.PgLogInfo("Query:", zap.String("query", query), zap.Any("args", args))
 
-	logger.DebugCtx(ctx, "PsQL query:", zap.String("query", query), zap.Any("args", args))
 	res, err := repo.connPool.Exec(ctx, query, args...)
 	if err != nil {
+		logger.PgLogErrorCtx(ctx, "Can't execute query", zap.Error(err))
 		return err
 	}
 
@@ -101,11 +106,15 @@ func (repo *urlRepository) Create(ctx context.Context, url *domain.URL) error {
 		Values(url.ShortCode, url.OriginalURL, url.ExpiresAt, url.CreatedAt).
 		ToSql()
 	if err != nil {
+		logger.PgLogErrorCtx(ctx, "Can't build query", zap.Error(err))
 		return err
 	}
+	logger.PgLogInfo("Query:", zap.String("query", query), zap.Any("args", args))
 
-	logger.DebugCtx(ctx, "PsQL query:", zap.String("query", query), zap.Any("args", args))
 	_, err = repo.connPool.Exec(ctx, query, args...)
+	if err != nil {
+		logger.PgLogErrorCtx(ctx, "Can't execute query", zap.Error(err))
+	}
 
 	return err
 }
