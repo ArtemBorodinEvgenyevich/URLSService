@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: urls-backend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: urls-shortener-backend
+  namespace: urls-backend
+  labels:
+    app: urls-shortener-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: urls-shortener-backend
+  template:
+    metadata:
+      labels:
+        app: urls-shortener-backend
+    spec:
+      containers:
+        - name: urls-shortener-backend
+          image: urls-shortener-backend:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 9091
+              protocol: TCP
+          env:
+            # PostgreSQL connection (в namespace postgres)
+            - name: POSTGRES_HOST
+              value: "postgres.postgres.svc.cluster.local"
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_USER
+              value: "urlshortener"
+            - name: POSTGRES_PASSWORD
+              value: "yourpassword"
+            - name: POSTGRES_DB
+              value: "urlshortener_db"
+
+            # Redis connection (в namespace redis)
+            - name: REDIS_HOST
+              value: "redis.redis.svc.cluster.local"
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_PASSWORD
+              value: "redis_secure_password"
+            - name: REDIS_DB
+              value: "0"
+
+            # Application settings
+            - name: APP_PORT
+              value: "9091"
+            - name: CACHE_ENABLED
+              value: "true"
+            - name: CACHE_TTL_MINUTES
+              value: "5"
+      restartPolicy: Always
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: urls-shortener-backend-service
+  namespace: urls-backend
+spec:
+  selector:
+    app: urls-shortener-backend
+  type: NodePort
+  ports:
+    - port: 9091
+      targetPort: 9091
+      protocol: TCP
+      nodePort: 30001
